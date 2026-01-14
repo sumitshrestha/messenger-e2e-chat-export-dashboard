@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>Messenger Archive Viewer</title>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: #0f172a;
+            color: #e5e7eb;
+        }
+
+        #app {
+            display: flex;
+            height: 100vh;
+        }
+
+        #sidebar {
+            width: 340px;
+            background: #020617;
+            border-right: 1px solid #1e293b;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #search {
+            padding: 10px;
+        }
+
+        #search input {
+            width: 100%;
+            padding: 8px 10px;
+            border-radius: 999px;
+            border: none;
+            background: #020617;
+            color: #e5e7eb;
+            outline: 1px solid #1e293b;
+        }
+
+        #chatlist {
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .chat {
+            padding: 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #020617;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .chat:hover {
+            background: #020617;
+        }
+
+        .chat.active {
+            background: #1d4ed8;
+        }
+
+        .chat-name {
+            font-weight: 600;
+        }
+        .avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #1f2937;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            color: #9ca3af;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .chat-content {
+            flex: 1;
+        }
+
+        .preview-card {
+            margin-top: 8px;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid #1e293b;
+            background: #0b1220;
+        }
+        .preview-thumb {
+            width: 100%;
+            max-height: 220px;
+            object-fit: cover;
+            display: block;
+        }
+        .preview-body {
+            padding: 8px 10px;
+        }
+        .preview-title { font-weight: 600; }
+        .preview-desc { font-size: 13px; opacity: .75; margin-top: 4px; }
+        .preview-host { font-size: 12px; opacity: .6; margin-top: 6px; }
+
+        .chat-preview {
+            font-size: 13px;
+            opacity: .7;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #020617;
+        }
+
+        #topbar {
+            padding: 14px;
+            border-bottom: 1px solid #1e293b;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        #account {
+            padding: 8px 14px;
+            font-size: 12px;
+            opacity: .7;
+            border-bottom: 1px solid #1e293b;
+        }
+
+        #messages {
+            flex: 1;
+            padding: 16px;
+            overflow-y: auto;
+            background: #020617;
+        }
+
+        .day {
+            text-align: center;
+            font-size: 12px;
+            opacity: .6;
+            margin: 16px 0;
+        }
+
+        .msg {
+            max-width: 65%;
+            padding: 8px 12px;
+            border-radius: 14px;
+            margin-bottom: 8px;
+            word-wrap: break-word;
+        }
+
+        .me {
+            background: #2563eb;
+            margin-left: auto;
+        }
+
+        .them {
+            background: #111827;
+            margin-right: auto;
+        }
+
+        .unsent {
+            font-style: italic;
+            opacity: .6;
+        }
+
+        .time {
+            font-size: 11px;
+            opacity: .5;
+            margin-top: 4px;
+        }
+
+        img,
+        video,
+        audio {
+            max-width: 100%;
+            border-radius: 10px;
+            margin-top: 6px;
+        }
+
+        #open {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 999;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: #2563eb;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <button id="open">Open Messenger Folder</button>
+
+    <div id="app">
+        <div id="sidebar">
+            <div id="search"><input placeholder="Search" /></div>
+            <div id="chatlist"></div>
+        </div>
+        <div id="main">
+            <div id="topbar">Select a chat</div>
+            <div id="account"></div>
+            <div id="messages"></div>
+        </div>
+    </div>
+
+    <script>
+        let chats = [];
+        let myName = null;
+        let allFiles = [];
+        let cacheIndex = [];
+
+        const chatlist = document.getElementById('chatlist');
+        const messagesDiv = document.getElementById('messages');
+        const topbar = document.getElementById('topbar');
+        const accountDiv = document.getElementById('account');
+        const searchInput = document.querySelector('#search input');
+        const urlRegex = /(https?:\/\/[^\s]+)/gi;
+        const previewCache = new Map();
+        function initials(name) {
+            const parts = name.split(/\s+/).filter(Boolean);
+            return (parts[0]?.[0] || '') + (parts[1]?.[0] || '');
+        }
+
+        function normalizeName(name) {
+            return name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+        }
+
+        function findAvatarFileFor(name) {
+            const norm = normalizeName(name);
+            const imgExt = /(\.jpe?g|\.png|\.webp)$/i;
+            // prefer files that include name and avatar/profile hints
+            const candidates = allFiles.filter(f => imgExt.test(f.name));
+            const exact = candidates.find(f => f.name.toLowerCase().includes(norm) && /(avatar|profile|dp)/i.test(f.name));
+            if (exact) return exact;
+            const partial = candidates.find(f => f.name.toLowerCase().includes(norm));
+            return partial || null;
+        }
+
+        function avatarElementFor(name) {
+            const container = document.createElement('div');
+            container.className = 'avatar';
+            const fallback = () => { container.textContent = initials(name).toUpperCase(); };
+            const file = findAvatarFileFor(name);
+            if (!file) {
+                fallback();
+                return container;
+            }
+            // If we already have bytes, render immediately; otherwise, load on demand
+            if (file.buffer && file.buffer.length) {
+                try {
+                    const blob = new Blob([file.buffer]);
+                    const url = URL.createObjectURL(blob);
+                    const img = document.createElement('img');
+                    img.src = url;
+                    container.appendChild(img);
+                } catch {
+                    fallback();
+                }
+            } else {
+                // Show initials, then upgrade to image once bytes are fetched
+                fallback();
+                window.messengerAPI.readFile(file.path).then(bytes => {
+                    try {
+                        const blob = new Blob([bytes]);
+                        const url = URL.createObjectURL(blob);
+                        container.textContent = '';
+                        const img = document.createElement('img');
+                        img.src = url;
+                        container.appendChild(img);
+                    } catch {
+                        // keep fallback
+                    }
+                }).catch(() => {
+                    // keep fallback
+                });
+            }
+            return container;
+        }
+
+        function hasRenderableContent(m) {
+            return m.text || m.media?.length || m.reactions?.length || m.type || m.isUnsent;
+        }
+
+        // Electron folder picker
+        document.getElementById('open').onclick = async () => {
+            const files = await window.messengerAPI.selectFolder();
+            if (!files) return;
+            allFiles = files;
+            try {
+                cacheIndex = await window.messengerAPI.getCacheIndex();
+            } catch {
+                cacheIndex = [];
+            }
+            // If index is incomplete or empty, build missing entries from available JSON files
+            try {
+                const jsonFiles = allFiles.filter(f => f.name.endsWith('.json'));
+                const indexedSources = new Set((Array.isArray(cacheIndex) ? cacheIndex : []).map(e => e.sourcePath));
+                let built = 0;
+                for (const f of jsonFiles) {
+                    // Skip non-chat JSONs
+                    const data = tryParseJSONFromBuffer(f.buffer, f.name);
+                    if (!data || !Array.isArray(data.messages) || !Array.isArray(data.participants)) continue;
+                    if (!indexedSources.has(f.sourcePath)) {
+                        const lastMsg = [...data.messages].reverse().find(hasRenderableContent);
+                        const summary = {
+                            participants: data.participants || [],
+                            threadName: data.threadName || '',
+                            lastTimestamp: lastMsg?.timestamp || 0
+                        };
+                        const processedText = JSON.stringify(data);
+                        await window.messengerAPI.writeCache(f.sourcePath || f.path, processedText, summary);
+                        built++;
+                    }
+                }
+                if (built > 0) {
+                    cacheIndex = await window.messengerAPI.getCacheIndex();
+                }
+            } catch {}
+
+            if (Array.isArray(cacheIndex) && cacheIndex.length > 0) {
+                loadChatsFromIndex(cacheIndex);
+            } else {
+                loadChats();
+            }
+        };
+
+        function loadChatsFromIndex(indexEntries) {
+            chats = [];
+            myName = null;
+            accountDiv.textContent = '';
+
+            // Build minimal chat models from index
+            for (const e of indexEntries) {
+                const data = {
+                    participants: e.participants || [],
+                    threadName: e.threadName || '',
+                    messages: []
+                };
+                const lastMsg = e.lastTimestamp ? { timestamp: e.lastTimestamp, text: '' } : null;
+                chats.push({ data, lastMsg, lazyCachePath: e.cachePath, _loaded: false });
+                if (!myName && data.participants?.length) {
+                    myName = data.participants[0];
+                    accountDiv.textContent = 'Account: ' + myName;
+                }
+            }
+            chats.sort((a, b) => (b.lastMsg?.timestamp || 0) - (a.lastMsg?.timestamp || 0));
+            renderChatList();
+        }
+
+        function stripBOMAndTrim(text) {
+            if (!text) return text;
+            // Remove any leading BOM characters and whitespace
+            return text.replace(/^\uFEFF+/, '').trim();
+        }
+
+        function decodeTextFromBuffer(buf) {
+            if (!buf || buf.length === 0) return '';
+            const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+            const decUtf8 = new TextDecoder('utf-8');
+            const decUtf16le = new TextDecoder('utf-16le');
+            // UTF-8 BOM
+            if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) {
+                return stripBOMAndTrim(decUtf8.decode(u8.subarray(3)));
+            }
+            // UTF-16 LE BOM
+            if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) {
+                return stripBOMAndTrim(decUtf16le.decode(u8.subarray(2)));
+            }
+            // UTF-16 BE BOM (need to swap bytes, Node lacks utf16be)
+            if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) {
+                const swapped = new Uint8Array(u8.length - 2);
+                for (let i = 2, j = 0; i + 1 < u8.length; i += 2, j += 2) {
+                    swapped[j] = u8[i + 1];
+                    swapped[j + 1] = u8[i];
+                }
+                return stripBOMAndTrim(decUtf16le.decode(swapped));
+            }
+            // Heuristic: lots of NULs implies UTF-16 LE without BOM
+            let nulCount = 0;
+            const checkLen = Math.min(u8.length, 64);
+            for (let i = 0; i < checkLen; i++) if (u8[i] === 0) nulCount++;
+            if (nulCount > checkLen / 4) {
+                return stripBOMAndTrim(decUtf16le.decode(u8));
+            }
+            return stripBOMAndTrim(decUtf8.decode(u8));
+        }
+
+        function sliceToTopLevelJSON(text) {
+            if (!text) return text;
+            // Find first JSON start
+            const startIdxObj = text.indexOf('{');
+            const startIdxArr = text.indexOf('[');
+            let start = -1;
+            let open = '';
+            let close = '';
+            if (startIdxObj !== -1 && (startIdxArr === -1 || startIdxObj < startIdxArr)) {
+                start = startIdxObj;
+                open = '{';
+                close = '}';
+            } else if (startIdxArr !== -1) {
+                start = startIdxArr;
+                open = '[';
+                close = ']';
+            }
+            if (start === -1) return text;
+
+            let depth = 0;
+            let inString = false;
+            let esc = false;
+            for (let i = start; i < text.length; i++) {
+                const ch = text[i];
+                if (inString) {
+                    if (esc) {
+                        esc = false;
+                    } else if (ch === '\\') {
+                        esc = true;
+                    } else if (ch === '"') {
+                        inString = false;
+                    }
+                } else {
+                    if (ch === '"') inString = true;
+                    else if (ch === open) depth++;
+                    else if (ch === close) {
+                        depth--;
+                        if (depth === 0) {
+                            return text.slice(start, i + 1);
+                        }
+                    }
+                }
+            }
+            // Fallback if not balanced
+            return text.slice(start);
+        }
+
+        function tryParseJSONFromBuffer(buf, name) {
+            const raw = decodeTextFromBuffer(buf);
+            try {
+                return JSON.parse(raw);
+            } catch (e1) {
+                // Attempt to cut to top-level JSON payload (handles stray bytes before/after)
+                const sliced = sliceToTopLevelJSON(raw);
+                try {
+                    return JSON.parse(sliced);
+                } catch (e2) {
+                    console.warn('[RENDERER] Skipping invalid JSON:', name, e2.message);
+                    return null;
+                }
+            }
+        }
+
+        function loadChats() {
+            chats = [];
+            myName = null;
+            accountDiv.textContent = '';
+
+            const jsonFiles = allFiles.filter(f => f.name.endsWith('.json'));
+
+            for (const f of jsonFiles) {
+                const data = tryParseJSONFromBuffer(f.buffer, f.name);
+                if (!data) continue;
+
+                if (!myName) {
+                    myName = data.participants[0];
+                    accountDiv.textContent = 'Account: ' + myName;
+                }
+
+                const lastMsg = [...data.messages].reverse().find(hasRenderableContent);
+                chats.push({ data, lastMsg });
+
+                // Persist processed JSON to cache for faster future loads
+                try {
+                    const summary = {
+                        participants: data.participants || [],
+                        threadName: data.threadName || '',
+                        lastTimestamp: lastMsg?.timestamp || 0
+                    };
+                    const sourcePath = f.sourcePath || f.path;
+                    const processedText = JSON.stringify(data);
+                    window.messengerAPI.writeCache(sourcePath, processedText, summary);
+                } catch {}
+            }
+
+            chats.sort((a, b) => (b.lastMsg?.timestamp || 0) - (a.lastMsg?.timestamp || 0));
+            renderChatList();
+        }
+
+        function renderChatList(filter = '') {
+            chatlist.innerHTML = '';
+            chats
+                .filter(c => c.data.threadName.toLowerCase().includes(filter.toLowerCase()))
+                .forEach(c => {
+                    const div = document.createElement('div');
+                    div.className = 'chat';
+                    const other = c.data.participants.find(p => p !== myName) || c.data.threadName;
+                    const av = avatarElementFor(other);
+                    const content = document.createElement('div');
+                    content.className = 'chat-content';
+                    content.innerHTML = `<div class="chat-name">${other}</div>
+                       <div class="chat-preview">${c.lastMsg?.text || (c.lastMsg?.type === 'share' ? 'Shared a link' : 'Media')}</div>`;
+                    div.appendChild(av);
+                    div.appendChild(content);
+                    div.onclick = () => openChat(c, div);
+                    chatlist.appendChild(div);
+                });
+        }
+
+        searchInput.oninput = e => renderChatList(e.target.value);
+
+        async function openChat(chat, el) {
+            document.querySelectorAll('.chat').forEach(c => c.classList.remove('active'));
+            el.classList.add('active');
+            const other = chat.data.participants?.find?.(p => p !== myName) || chat.data.threadName || '';
+            topbar.innerHTML = '';
+            topbar.appendChild(avatarElementFor(other));
+            const tn = document.createElement('div');
+            tn.textContent = other;
+            topbar.appendChild(tn);
+            messagesDiv.innerHTML = '';
+
+            // Lazy load full chat if backed by cache
+            if (chat.lazyCachePath && !chat._loaded) {
+                const loading = document.createElement('div');
+                loading.className = 'day';
+                loading.textContent = 'Loading…';
+                messagesDiv.appendChild(loading);
+                try {
+                    const bytes = await window.messengerAPI.readFile(chat.lazyCachePath);
+                    const text = decodeTextFromBuffer(bytes);
+                    const data = JSON.parse(sliceToTopLevelJSON(text));
+                    chat.data = data;
+                    chat._loaded = true;
+                    // Re-open with full data
+                    return openChat(chat, el);
+                } catch (e) {
+                    messagesDiv.innerHTML = '<div class="day">Failed to load chat</div>';
+                    return;
+                }
+            }
+            // Lazy loading setup
+            const messages = chat.data.messages.filter(hasRenderableContent);
+            const CHUNK = 200;
+            let startIdx = Math.max(0, messages.length - CHUNK);
+
+            let lastDay = '';
+
+            async function renderLinkPreviewInto(container, url) {
+                try {
+                    let prev = previewCache.get(url);
+                    if (!prev) {
+                        prev = await window.messengerAPI.fetchLinkPreview(url);
+                        previewCache.set(url, prev);
+                    }
+                    const placeholder = document.createElement('div');
+                    placeholder.className = 'preview-card';
+                    if (!prev || prev.error) {
+                        const body = document.createElement('div');
+                        body.className = 'preview-body';
+                        body.textContent = 'Preview unavailable';
+                        placeholder.appendChild(body);
+                    } else {
+                        if (prev.imageDataUrl) {
+                            const im = document.createElement('img');
+                            im.className = 'preview-thumb';
+                            im.src = prev.imageDataUrl;
+                            placeholder.appendChild(im);
+                        }
+                        const pb = document.createElement('div');
+                        pb.className = 'preview-body';
+                        const host = new URL(prev.url).host;
+                        pb.innerHTML = `<div class="preview-title">${prev.title || host}</div>` +
+                            (prev.description ? `<div class="preview-desc">${prev.description}</div>` : '') +
+                            `<div class="preview-host">${prev.siteName || host}</div>`;
+                        placeholder.appendChild(pb);
+                    }
+                    container.appendChild(placeholder);
+                } catch (e) {
+                    // fail silent
+                }
+            }
+
+            function renderRange(from, to, prepend = false) {
+                const frag = document.createDocumentFragment();
+                for (let i = from; i < to; i++) {
+                    const m = messages[i];
+                    if (!m) continue;
+                    const day = new Date(m.timestamp).toDateString();
+                    if (day !== lastDay) {
+                        const d = document.createElement('div');
+                        d.className = 'day';
+                        d.textContent = day;
+                        frag.appendChild(d);
+                        lastDay = day;
+                    }
+                    const bubble = document.createElement('div');
+                    bubble.className = 'msg ' + (m.senderName === myName ? 'me' : 'them');
+                    if (m.isUnsent) {
+                        bubble.classList.add('unsent');
+                        bubble.textContent = 'This message was unsent';
+                    } else if (m.text) {
+                        bubble.textContent = m.text;
+                    } else if (m.type === 'share') {
+                        bubble.textContent = '📎 Shared a link';
+                    }
+
+                        m.media?.forEach(async media => {
+                            const fileName = media.uri.split('/').pop();
+                            const file = allFiles.find(f => f.name === fileName);
+                            if (!file) return;
+
+                            let bytes = file.buffer;
+                            if (!bytes) {
+                                try {
+                                    bytes = await window.messengerAPI.readFile(file.path);
+                                } catch (e) {
+                                    return;
+                                }
+                            }
+                            const blob = new Blob([bytes]);
+                            const url = URL.createObjectURL(blob);
+
+                            if (fileName.match(/\.mp4$/)) {
+                                const v = document.createElement('video');
+                                v.src = url;
+                                v.controls = true;
+                                bubble.appendChild(v);
+                            } else if (fileName.match(/\.mp3|\.ogg$/)) {
+                                const a = document.createElement('audio');
+                                a.src = url;
+                                a.controls = true;
+                                bubble.appendChild(a);
+                            } else {
+                                const img = document.createElement('img');
+                                img.src = url;
+                                bubble.appendChild(img);
+                            }
+                        });
+
+                    // Link previews from text
+                    const textForUrls = m.text || '';
+                    const urls = [...new Set(textForUrls.match(urlRegex) || [])];
+                    urls.forEach((u) => renderLinkPreviewInto(bubble, u));
+                    // Link preview from share payloads
+                    if (m.type === 'share' && m.share?.link) {
+                        renderLinkPreviewInto(bubble, m.share.link);
+                    }
+
+                    const t = document.createElement('div');
+                    t.className = 'time';
+                    t.textContent = new Date(m.timestamp).toLocaleTimeString();
+                    bubble.appendChild(t);
+                    frag.appendChild(bubble);
+                }
+                if (prepend) {
+                    const prevHeight = messagesDiv.scrollHeight;
+                    messagesDiv.prepend(frag);
+                    const newHeight = messagesDiv.scrollHeight;
+                    messagesDiv.scrollTop = newHeight - prevHeight; // keep position
+                } else {
+                    messagesDiv.appendChild(frag);
+                }
+            }
+
+            renderRange(startIdx, messages.length);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+            messagesDiv.onscroll = () => {
+                if (messagesDiv.scrollTop === 0 && startIdx > 0) {
+                    const newStart = Math.max(0, startIdx - CHUNK);
+                    const oldLastDay = lastDay;
+                    renderRange(newStart, startIdx, true);
+                    startIdx = newStart;
+                    lastDay = oldLastDay; // allow day headers to re-insert correctly for earlier range
+                }
+            };
+        }
+    </script>
+</body>
+
+</html>

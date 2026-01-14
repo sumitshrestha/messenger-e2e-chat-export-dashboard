@@ -1,0 +1,40 @@
+{
+    "name": "messenger-archive-viewer",
+    "version": "1.0.0",
+    "description": "Messenger E2EE Archive Viewer",
+    "main": "main.js",
+    "scripts": {
+        "start": "electron .",
+        "build": "electron-builder --win"
+    },
+    "devDependencies": {
+        "electron": "^29.0.0",
+        "electron-builder": "^24.13.3"
+    },
+    "build": {
+        "appId": "com.example.messengerarchiveviewer",
+        "productName": "Messenger Archive Viewer",
+        "directories": {
+            "output": "dist"
+        },
+        "files": [
+            "**/*",
+            "!dist/**"
+        ],
+        "win": {
+            "target": [
+                {
+                    "target": "nsis",
+                    "arch": [
+                        "x64"
+                    ]
+                }
+            ]
+        },
+        "nsis": {
+            "oneClick": true,
+            "perMachine": false,
+            "allowToChangeInstallationDirectory": false
+        }
+    }
+}
